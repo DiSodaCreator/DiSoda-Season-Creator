@@ -82,7 +82,7 @@ class App:
         self.title(series, "Mi contenido", "Series y películas subidas a Mux, con su playback ID.")
         self.library = self.listbox(series)
         self.row(series, [("Copiar playback ID", lambda: self.copy("{}")),
-                          ("Copiar enlace", lambda: self.copy("https://player.mux.com/{}", link=True)),
+                          ("Copiar enlace", lambda: self.copy("https://stream.mux.com/{}.m3u8", link=True)),
                           ("Quitar de la lista", self.forget)])
         self.big(series, "Subir un ZIP de temporada ya creado", self.upload_existing)
         self.refresh()
