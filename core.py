@@ -97,9 +97,28 @@ class Job:
             os.replace(os.path.join(tmp, "out.zip"), self.out)
             if self.opt.get("mux"): self.send(os.path.join(tmp, "season.mp4"), 70)
 
+    def by_link(self):
+        """Intenta que Mux descargue de OK.ru directamente, sin usar este PC."""
+        self.msg = "Buscando el video en OK.ru..."
+        try: media, title = okru.direct(self.src)
+        except Exception: return False  # se intentara descargando
+        self.check()
+        if not media: return False
+        self.name = title
+        self.out = "".join(c if c not in '<>:"/\\|?*' else "_" for c in title)
+        self.pct, self.msg = 2, "Mux está descargando el video (sin usar tu PC)"
+        try: result = mux.ingest(self.opt["keys"], media, title, self.check, self.opt.get("policy", "public"))
+        except InterruptedError: raise
+        except (OSError, KeyError, IndexError, ValueError) as e: raise ConnectionError(f"Falló Mux: {e}")
+        if not result: return False
+        self.playback, self.ready = result
+        return True
+
     def from_okru(self):
+        if self.by_link(): return
+        self.check()
         with tempfile.TemporaryDirectory() as tmp:
-            self.msg = "Descargando de OK.ru..."
+            self.msg = "Mux no pudo por enlace: descargando en tu PC..."
             try:
                 video, title = okru.download(self.src, tmp, self.check, lambda f: setattr(self, "pct", 50 * f))
             except Exception as e:

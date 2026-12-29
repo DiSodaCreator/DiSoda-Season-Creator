@@ -27,12 +27,14 @@ def set_keys(token_id, secret):
         return True
     except Exception: return False
 
-def call(keys, path, body=None):
-    req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body else None)
+def call(keys, path, body=None, method=None):
+    req = urllib.request.Request(API + path, data=json.dumps(body).encode() if body else None, method=method)
     req.add_header("Authorization", "Basic " + base64.b64encode(":".join(keys).encode()).decode())
     req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=60) as r: return json.load(r)["data"]
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return json.loads(raw)["data"] if raw else {}
     except urllib.error.HTTPError as e:
         raise OSError("Mux rechazó las claves" if e.code == 401 else f"Mux {e.code}: {e.read().decode(errors='replace')[:120]}")
 
@@ -72,4 +74,26 @@ def upload(keys, path, title, check, progress, status, policy="public"):
             if data["status"] == "ready": break
         time.sleep(5)
     if not asset: raise OSError("Mux tardó demasiado; revisa tu panel de Mux")
+    return data["playback_ids"][0]["id"], data["status"] == "ready"
+
+def ingest(keys, url, title, check, policy):
+    """Mux descarga el video él mismo. Devuelve (playback ID, listo), o None si no pudo."""
+    try:
+        asset = call(keys, "/assets", {"inputs": [{"url": url}], "playback_policies": [policy],
+                                       "video_quality": "basic", "passthrough": title[:250]})
+    except OSError as e:
+        if str(e).startswith(("Mux 400", "Mux 422")): return None
+        raise
+    try:
+        for _ in range(1440):  # hasta 2 horas
+            data = call(keys, "/assets/" + asset["id"])
+            if data["status"] == "errored":
+                call(keys, "/assets/" + asset["id"], method="DELETE")
+                return None
+            if data["status"] == "ready": break
+            for _ in range(25):
+                check(); time.sleep(.2)
+    except InterruptedError:
+        call(keys, "/assets/" + asset["id"], method="DELETE")
+        raise
     return data["playback_ids"][0]["id"], data["status"] == "ready"
