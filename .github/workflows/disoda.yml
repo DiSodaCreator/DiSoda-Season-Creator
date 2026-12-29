@@ -1,0 +1,25 @@
+name: DiSoda
+run-name: DiSoda ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      release: { required: true, type: string }
+      tag: { required: true, type: string }
+      kind: { required: true, type: string }
+      options: { required: true, type: string }
+permissions:
+  contents: write
+jobs:
+  procesar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install imageio-ffmpeg
+      - run: python cloud_runner.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release }}
+          KIND: ${{ inputs.kind }}
+          OPTIONS: ${{ inputs.options }}

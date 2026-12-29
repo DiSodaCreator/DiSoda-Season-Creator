@@ -1,0 +1,23 @@
+name: Publicar versión
+on:
+  push:
+    branches: [main]
+    paths: ["**.py", ".github/workflows/build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install imageio-ffmpeg tkinterdnd2 send2trash keyring pyinstaller "yt-dlp[default]"
+      - run: echo "BUILD = ${{ github.run_number }}" > version.py
+      - run: pyinstaller --noconfirm --onefile --windowed --collect-all imageio_ffmpeg --collect-all tkinterdnd2 --hidden-import send2trash --collect-all keyring --collect-all yt_dlp --name DiSoda-Season-Creator disoda.py
+      - run: gh release create "v${{ github.run_number }}" dist/DiSoda-Season-Creator.exe --title "DiSoda ${{ github.run_number }}" --latest
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,16 @@
+ACTIVAR GITHUB ACTIONS
+
+1. Crea un repositorio y sube TODO el contenido de esta carpeta, incluida .github
+2. En GitHub: Settings > Developer settings > Fine-grained tokens. Acceso solo a ese repositorio, con Actions y Contents en "Read and write" y caducidad corta.
+3. En DiSoda: Ajustes > Configurar GitHub (usuario/repositorio y token).
+4. Marca "Unir y separar con GitHub Actions".
+
+Nunca subas el token al repositorio.
+PUBLICAR Y ACTUALIZAR
+
+1. Sube TODO el contenido de esta carpeta (incluida .github) a DiSodaCreator/DiSoda-Season-Creator, rama main, repositorio publico.
+2. En la pestana Actions, espera a que termine "Publicar version".
+3. Descarga DiSoda-Season-Creator.exe desde Releases y ponlo en una carpeta tuya (no en Archivos de programa).
+4. Para sacar una version nueva, sube los archivos cambiados. La app se actualiza sola.
+
+Tus ajustes y Mi contenido estan en %APPDATA%\DiSoda y las claves en el Administrador de credenciales.

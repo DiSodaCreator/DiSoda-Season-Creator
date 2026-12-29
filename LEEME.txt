@@ -1,0 +1,7 @@
+DiSoda Season Creator
+
+1. Instala Python desde python.org (marca "Add python.exe to PATH").
+2. Descomprime esta carpeta y haz doble clic en CREAR_EXE.bat (necesita internet).
+3. El programa queda en dist\DiSoda Season Creator.exe
+
+Los videos se ordenan por nombre y puedes arrastrarlos. La temporada sale en un ZIP (MP4 + txt de capitulos).
