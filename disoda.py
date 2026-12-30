@@ -112,13 +112,14 @@ class App:
         self.vars = {}
         for key, text, val in [("volume", "Igualar volumen entre episodios", True), ("gpu", "Usar tarjeta gráfica", True),
                 ("small", "Pesar menos (algo menos de calidad)", False),
+                ("light", "Modo ligero (no calienta el PC)", True),
                 ("delete", "Enviar el ZIP de capítulos a la papelera", False),
                 ("off", "Apagar el PC al terminar todo", False)]:
             self.vars[key] = tk.BooleanVar(value=val)
-            tk.Checkbutton(conf, text=text, variable=self.vars[key], font=("Segoe UI", 11)).pack(anchor="w", pady=6)
+            tk.Checkbutton(conf, text=text, variable=self.vars[key], font=("Segoe UI", 11)).pack(anchor="w", pady=2)
         self.vars["cloud"] = tk.BooleanVar(value=self.cfg.get("cloud", False))
         tk.Checkbutton(conf, text="Unir y separar con GitHub Actions", variable=self.vars["cloud"],
-                       command=self.remember_cloud, font=("Segoe UI", 11)).pack(anchor="w", pady=6)
+                       command=self.remember_cloud, font=("Segoe UI", 11)).pack(anchor="w", pady=2)
         tk.Label(conf, text="Resolución", font=FONT).pack(anchor="w", pady=(14, 4))
         self.size = ttk.Combobox(conf, values=["1920x1080", "1280x720", "1080x1920"], state="readonly", width=14)
         self.size.current(0); self.size.pack(anchor="w", pady=(0, 18))

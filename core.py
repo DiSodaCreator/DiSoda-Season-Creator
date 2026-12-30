@@ -1,5 +1,5 @@
 """Motor: unir, separar y previsualizar con FFmpeg."""
-import cloud, mux, okru, os, re, shutil, subprocess, tempfile, threading, time, zipfile
+import cloud, ligero, mux, okru, os, re, shutil, subprocess, tempfile, threading, time, zipfile
 from disoda_base import FFMPEG, NOWIN, natural, list_videos, probe
 
 GPUS = {"h264_nvenc": ["-rc", "vbr", "-b:v", "0", "-cq"], "h264_qsv": ["-global_quality"],
@@ -44,7 +44,8 @@ class Job:
         if self.cancel.is_set(): raise InterruptedError
         with tempfile.TemporaryFile() as err:
             p = subprocess.Popen([FFMPEG, "-y", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", *args],
-                                 cwd=cwd, stdout=subprocess.PIPE, stderr=err, text=True, creationflags=NOWIN)
+                                 cwd=cwd, stdout=subprocess.PIPE, stderr=err, text=True, creationflags=NOWIN |
+                                 (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if self.opt.get("light") else 0))
             for line in p.stdout:
                 v = line[12:].strip()
                 if self.cancel.is_set(): p.kill()
@@ -64,31 +65,57 @@ class Job:
               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30")
         loud = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," if audio and self.opt.get("volume") else ""
         silent = [] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-        self.ff([*cut, "-i", src, *silent, "-map", "0:v:0", "-map", "0:a:0" if audio else "1:a:0",
+        enc = encoder(gpu, 28 if self.opt.get("small") else 20)
+        if self.opt.get("codec") == "hevc": enc = [a.replace("libx264", "libx265").replace("h264_", "hevc_") for a in enc]
+        if self.opt.get("light") and "libx265" in enc: enc += ["-x265-params", "pools=2"]
+        slow = ["-readrate", "4", "-threads", "2"] if self.opt.get("light") else []
+        self.ff([*cut, *slow, "-i", src, *silent, "-map", "0:v:0", "-map", "0:a:0" if audio else "1:a:0",
                  "-vf", vf, "-af", f"aresample=async=1,{loud}apad", "-shortest",
-                 *encoder(gpu, 28 if self.opt.get("small") else 20),
+                 *enc,
+                 *(["-threads", "2"] if self.opt.get("light") else []),
                  "-c:a", "aac", "-ar", "48000", "-ac", "2", dst], cwd, secs or dur, start, span)
 
-    def concat(self, parts, out, cwd):
+    def concat(self, parts, out, cwd, extra=()):
         with open(os.path.join(cwd, "list.txt"), "w") as f:
             f.writelines(f"file '{p}'\n" for p in parts)
-        self.ff(["-f", "concat", "-i", "list.txt", "-c", "copy", "-movflags", "+faststart", out], cwd)
+        self.ff(["-f", "concat", "-i", "list.txt", "-c", "copy", *extra, "-movflags", "+faststart", out], cwd)
+
+    def copy_part(self, src, dst, cwd, start, span):
+        secs, audio = probe(src)
+        loud = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," if audio and self.opt.get("volume") else ""
+        silent = [] if audio else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+        self.ff(["-i", src, *silent, "-map", "0:v:0", "-map", "0:a:0" if audio else "1:a:0", "-c:v", "copy",
+                 "-af", f"aresample=async=1,{loud}apad=whole_dur={secs:.3f}", "-c:a", "aac", "-ar", "48000",
+                 "-ac", "2", "-t", f"{secs:.3f}", dst], cwd, secs, start, span)
 
     def merge(self, gpu):
         n, parts, rows, t = len(self.names), [], ["inicio | duracion | capitulo"], 0
         folder = os.path.dirname(os.path.abspath(self.out))
         with tempfile.TemporaryDirectory(dir=folder) as tmp, zipfile.ZipFile(self.src) as z:
+            light = self.opt.get("light")
+            if light:
+                self.msg = "Mirando los videos..."
+                common = ligero.mayoritario(z, self.names, tmp, extract, self.check)
+                if common: self.opt["codec"], self.opt["size"] = common
+            redone = 0
             for i, name in enumerate(self.names):
                 self.msg = f"Capítulo {i + 1} de {n}: {name}"
-                src, dst = extract(z, name, tmp), f"part{i:04}.mp4"
-                self.part(src, dst, gpu, tmp, start=95 * i / n, span=95 / n)
+                src, dst = extract(z, name, tmp), f"part{i:04}.{'ts' if light else 'mp4'}"
+                if light and common and ligero.formato(src) == common:
+                    self.msg += " (copiando)"
+                    self.copy_part(src, dst, tmp, 95 * i / n, 95 / n)
+                else:
+                    redone += 1
+                    self.msg += " (recodificando)"
+                    self.part(src, dst, gpu, tmp, start=95 * i / n, span=95 / n)
                 os.remove(src)
                 d = probe(os.path.join(tmp, dst))[0]
                 rows.append(f"{stamp(t)} | {stamp(d)} | {os.path.basename(name)}")
                 t += d
                 parts.append(dst)
             self.msg = "Uniendo y empaquetando..."
-            self.concat(parts, "season.mp4", tmp)
+            if light: self.big = f" ({redone} de {n} recodificados)"
+            self.concat(parts, "season.mp4", tmp, ["-tag:v", "hvc1"] if light and self.opt.get("codec") == "hevc" else [])
             for p in parts: os.remove(os.path.join(tmp, p))
             base = os.path.splitext(os.path.basename(self.out))[0]
             with zipfile.ZipFile(os.path.join(tmp, "out.zip"), "w") as o:
@@ -148,12 +175,21 @@ class Job:
             rows = re.findall(r"^([\d:.]+) \| ([\d:.]+) \| (.+?)\s*$", z.read(txt).decode("utf-8"), re.M)
             secs = lambda s: sum(float(x) * 60 ** i for i, x in enumerate(reversed(s.split(":"))))
             os.makedirs(self.out, exist_ok=True)
+            keys = ligero.keyframes(video) if self.opt.get("light") else []
+            marks = [secs(r[0]) for r in rows]
+            snap = [min(keys, key=lambda k: abs(k - m), default=None) for m in marks]
             for i, (start, dur, name) in enumerate(rows):
                 self.msg = f"Separando {i + 1} de {len(rows)}: {name}"
                 stem = re.sub(r'[<>:"/\\|?*]', "_", os.path.splitext(os.path.basename(name))[0])
                 dst, k = os.path.join(self.out, stem + ".mp4"), 2
                 while os.path.exists(dst):
                     dst, k = os.path.join(self.out, f"{stem} ({k}).mp4"), k + 1
+                if snap[i] is not None and abs(snap[i] - marks[i]) < 2:
+                    end = snap[i + 1] if i + 1 < len(rows) else marks[i] + secs(dur) + 1
+                    self.ff(["-ss", f"{snap[i] + .02:.3f}", "-i", video, "-t", f"{end - snap[i] - .11:.3f}",
+                             "-c", "copy", "-avoid_negative_ts", "make_zero", dst], None)
+                    self.pct = 100 * (i + 1) / len(rows)
+                    continue
                 self.ff(["-ss", str(secs(start)), "-i", video, "-t", str(secs(dur)),
                          *encoder(None, 20), "-c:a", "aac", dst], None, secs(dur),
                         100 * i / len(rows), 100 / len(rows))
@@ -165,6 +201,9 @@ class Job:
         self.state, self.t0 = "run", time.time()
         try:
             self.scale = .7 if self.opt.get("mux") else 1
+            if self.opt.get("cloud") and self.kind in ("merge", "split") and ligero.too_big(self.kind, self.src, self.names):
+                self.opt.update(cloud=False, light=True)
+                self.big = " (grande para GitHub: hecha en tu PC)"
             if self.opt.get("cloud") and self.kind in ("merge", "split"): self.scale = 1; cloud.run(self)
             elif self.kind == "split": self.scale = 1; self.split()
             elif self.kind == "okru": self.scale = 1; self.from_okru()
@@ -179,7 +218,7 @@ class Job:
                 except RuntimeError:
                     if not gpu: raise
                     self.merge(None)  # la grafica fallo: repetir con el procesador
-            self.pct, self.state, self.msg = 100, "done", "Lista: " + os.path.basename(self.out)
+            self.pct, self.state, self.msg = 100, "done", "Lista: " + os.path.basename(self.out) + getattr(self, "big", "")
         except InterruptedError:
             self.state, self.msg = "fail", "Cancelado"
         except Exception as e:

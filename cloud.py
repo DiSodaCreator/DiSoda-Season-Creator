@@ -57,7 +57,7 @@ def run(job):
             upload(token, release, src, "input.zip")
             job.check()
             options = {"names": job.names, "base": os.path.splitext(os.path.basename(job.out))[0],
-                       **{k: job.opt.get(k) for k in ("size", "volume", "small")}}
+                       **{k: job.opt.get(k) for k in ("size", "volume", "small", "light")}}
             gh(token, "POST", base + "/actions/workflows/disoda.yml/dispatches", {"ref": branch, "inputs": {
                 "release": str(release["id"]), "tag": tag, "kind": job.kind, "options": json.dumps(options)}})
             job.msg, job.pct, start, msg = "Esperando a GitHub Actions...", 20, time.time(), ""
